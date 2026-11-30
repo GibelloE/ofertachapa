@@ -2,7 +2,7 @@
 <html lang="es-AR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-GGa0h8MN8kQMJEOt9Gpnv1JuphOZXsrIr5no8xoYGnM='; style-src 'sha256-2Q5cdPEQUbcoHwJOra99xomkTLMkOHyLT0f4J6y1d5I='; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-GwImaIUD8u9Mz5BdrM8htSYjsv0lx6KdCPjT8GHbADc=' 'sha256-UJzlK8mrfYnwg9bQRS7nq8BXxAIhnIa/hqmQfvI4yQE='; style-src 'sha256-2Q5cdPEQUbcoHwJOra99xomkTLMkOHyLT0f4J6y1d5I='; img-src 'self'; font-src 'self'; connect-src 'self' https://gibelloford.com.ar; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Oferta chapa Ford | Gibello Repuestos Ford</title>
 <meta name="description" content="Liquidación de repuestos de chapa y carrocería para Ford Falcon, Taunus, F100, Ranger, Fiesta, Focus, EcoSport, Ka, Escort, Sierra, Galaxy, Transit y Mondeo. Precios con IVA.">
@@ -538,7 +538,8 @@ footer p { margin: 0; }
   }
 
   // evento: el clic real. Los clics hechos por un programa, o con la página metida dentro de otra, no abren nada.
-  function abrirWhatsApp(evento, texto, piezas = 1, ofertada = "") {
+  // origen: qué botón fue (pieza, sel, lote, general, oferta, oferta-varias), para el contador de visitas.
+  function abrirWhatsApp(evento, texto, origen, piezas = 1, ofertada = "") {
     if (!evento.isTrusted || navigator.webdriver || window.top !== window.self || Date.now() - cargada < 1500) return "";
     const freno = motivo(texto, piezas, ofertada);
     if (freno) return freno;
@@ -550,6 +551,7 @@ footer p { margin: 0; }
     document.body.append(enlace);
     enlace.click();
     enlace.remove();
+    try { document.dispatchEvent(new CustomEvent("liq:consulta", { detail: origen })); } catch (e) {}
     return "";
   }
   function frenar(texto) {
@@ -567,15 +569,15 @@ footer p { margin: 0; }
     const b = e.target.closest("[data-wa]");
     if (!b) return;
     const tipo = b.dataset.wa;
-    if (TEXTOS[tipo]) { frenar(abrirWhatsApp(e, TEXTOS[tipo])); return; }
+    if (TEXTOS[tipo]) { frenar(abrirWhatsApp(e, TEXTOS[tipo], tipo)); return; }
     if (!DATA) return;
     if (tipo === "pieza") {
       const a = DATA.articulos.find((x) => x.art === b.dataset.art);
-      if (a) frenar(abrirWhatsApp(e, "Hola! Me interesa este repuesto de la Oferta Chapa: " + linea(a)));
+      if (a) frenar(abrirWhatsApp(e, "Hola! Me interesa este repuesto de la Oferta Chapa: " + linea(a), "pieza"));
     } else if (tipo === "sel") {
       const elegidos = DATA.articulos.filter((a) => sel.has(a.art));
       if (elegidos.length) frenar(abrirWhatsApp(e, "Hola! Quiero consultar por estos repuestos de la Oferta Chapa:\n"
-        + elegidos.map((a) => "• " + linea(a)).join("\n") + "\n¿Me pasan precio por todo junto?", elegidos.length));
+        + elegidos.map((a) => "• " + linea(a)).join("\n") + "\n¿Me pasan precio por todo junto?", "sel", elegidos.length));
     }
   });
 
@@ -641,7 +643,7 @@ footer p { margin: 0; }
         + oferta.items.map((a) => "• " + linea(a)).join("\n")
         + `\nTotal publicado: $ ${nf.format(publicado)}\nOfrezco $ ${nf.format(monto)} por todo junto.`;
     }
-    const freno = abrirWhatsApp(e, texto, oferta.items.length, una ? una.art : marca(oferta.items.map((a) => a.art).join()));
+    const freno = abrirWhatsApp(e, texto, una ? "oferta" : "oferta-varias", oferta.items.length, una ? una.art : marca(oferta.items.map((a) => a.art).join()));
     if (freno) { $("#oferta-aviso").textContent = freno; return; }
     $("#oferta").close();
   });
@@ -717,6 +719,85 @@ footer p { margin: 0; }
       setup(); render(); consulta();
     })
     .catch(() => { $("#main").innerHTML = `<div class="empty">No pudimos cargar los repuestos. <button class="enlace" type="button" data-wa="general">Escribinos por WhatsApp</button>.</div>`; });
+})();
+</script>
+<script>
+(() => {
+  // Contador de visitas, sin cookies: avisa cuándo se abre la página, de dónde vino la persona y cuándo abre WhatsApp desde un botón.
+  const HOST = "liquidacion.gibelloford.com.ar";
+  const DESTINO = "https://gibelloford.com.ar/visita.php?s=liq&";
+  const equipo = () => (matchMedia("(pointer: coarse)").matches ? "cel" : "pc");
+  function mandar(datos) {
+    fetch(DESTINO + new URLSearchParams(datos).toString(),
+      { mode: "no-cors", keepalive: true, credentials: "omit", cache: "no-store", referrerPolicy: "strict-origin-when-cross-origin" }).catch(() => {});
+  }
+  // De dónde vino: el sitio anterior (referrer) o la marca utm_source de un enlace (?utm_source=instagram).
+  function fuente(texto) {
+    const t = texto.toLowerCase();
+    if (/(^|\.)(linktr\.ee|linktree\.com)$|^linktree$/.test(t)) return "linktree";
+    if (/(^|\.)(chatgpt\.com|openai\.com|perplexity\.ai|gemini\.google\.com|bard\.google\.com|copilot\.microsoft\.com|claude\.ai|deepseek\.com|meta\.ai|grok\.com)$/.test(t)
+      || /^(chatgpt|perplexity|gemini|copilot|claude|ia)$/.test(t)) return "ia";
+    if (/(^|\.)maps\.google\.[a-z.]+$|^maps\.app\.goo\.gl$/.test(t)) return "google-ficha";
+    if (/(^|\.)google\.[a-z.]+$|^google$/.test(t)) return "google";
+    if (/(^|\.)bing\.com$|^bing$/.test(t)) return "bing";
+    if (/(^|\.)(duckduckgo\.com|yahoo\.com|ecosia\.org|search\.brave\.com|yandex\.[a-z]+)$/.test(t)) return "otros-buscadores";
+    if (/(^|\.)instagram\.com$|^(ig|instagram)$/.test(t)) return "instagram";
+    if (/(^|\.)(facebook\.com|fb\.com|messenger\.com)$|^(fb|facebook)$/.test(t)) return "facebook";
+    if (/(^|\.)(whatsapp\.com|wa\.me)$|^(wa|whatsapp)$/.test(t)) return "whatsapp";
+    if (/(^|\.)mercadolibre\.com(\.ar)?$|^(ml|mercadolibre)$/.test(t)) return "mercadolibre";
+    if (/(^|\.)youtube\.com$|^youtube$/.test(t)) return "youtube";
+    if (/(^|\.)tiktok\.com$|^tiktok$/.test(t)) return "tiktok";
+    return null;
+  }
+  // Las apps del celular (Android) avisan "android-app://paquete": se pasa al sitio de esa app.
+  const APPS = {
+    "com.google.android.googlequicksearchbox": "google.com", "com.google.android.apps.searchlite": "google.com",
+    "com.google.android.apps.maps": "maps.google.com", "com.google.android.gm": "gmail.com",
+    "com.google.android.apps.bard": "gemini.google.com", "com.openai.chatgpt": "chatgpt.com",
+    "com.instagram.android": "instagram.com", "com.instagram.lite": "instagram.com",
+    "com.facebook.katana": "facebook.com", "com.facebook.lite": "facebook.com", "com.facebook.orca": "messenger.com", "com.facebook.mlite": "messenger.com",
+    "com.whatsapp": "whatsapp.com", "com.whatsapp.w4b": "whatsapp.com",
+    "com.google.android.youtube": "youtube.com", "com.zhiliaoapp.musically": "tiktok.com", "com.ss.android.ugc.trill": "tiktok.com",
+    "com.mercadolibre": "mercadolibre.com.ar",
+  };
+  function contar() {
+    try {
+      const navegacion = performance.getEntriesByType("navigation")[0];
+      const tipo = navegacion ? navegacion.type : "navigate";
+      if (location.hostname !== HOST || navigator.webdriver || window.top !== window.self || tipo === "back_forward" || tipo === "reload") return;
+      const q = new URLSearchParams(location.search);
+      let sitio = "";
+      try { sitio = document.referrer ? new URL(document.referrer).hostname.toLowerCase().replace(/^www\./, "") : ""; } catch (e) {}
+      if (document.referrer.startsWith("android-app://")) sitio = APPS[sitio] || sitio;
+      const utm = (q.get("utm_source") || "").toLowerCase().slice(0, 40);
+      const medio = (q.get("utm_medium") || "").toLowerCase();
+      let f = "directo";
+      if (sitio === HOST) f = "interna";
+      else if (sitio === "gibelloford.com.ar") f = q.has("art") ? "gibello-buscador" : "gibello";
+      else if (q.has("gclid") || q.has("gbraid") || q.has("wbraid")) f = "google-anuncios";
+      else if (utm) f = utm === "google" && /ficha|perfil|maps|gbp/.test(medio) ? "google-ficha" : fuente(utm) || "otro";
+      else if (sitio === "gibello.com.ar" || sitio.endsWith(".gibello.com.ar")) f = "directo";
+      else if (sitio) f = fuente(sitio) || "otro";
+      else if (q.has("fbclid")) f = "facebook";
+      const datos = { p: "/", f, d: equipo() };
+      if (f === "otro" && sitio) datos.r = sitio.slice(0, 60);
+      mandar(datos);
+      // De dónde vino, para saber de qué fuente salen las consultas: queda sólo en esta pestaña (no es una cookie).
+      if (f !== "interna") { try { sessionStorage.setItem("liq.fuente", f); } catch (e) {} }
+    } catch (e) {}
+  }
+  // Si el navegador la prepara de antemano (antes de que la persona toque el enlace), se cuenta recién cuando se abre.
+  if (document.prerendering) document.addEventListener("prerenderingchange", contar, { once: true });
+  else contar();
+  // Cada vez que se abre WhatsApp desde un botón (lo avisa abrirWhatsApp), con el botón y la fuente de la visita.
+  document.addEventListener("liq:consulta", (e) => {
+    try {
+      if (location.hostname !== HOST || navigator.webdriver) return;
+      let vino = "";
+      try { vino = sessionStorage.getItem("liq.fuente") || ""; } catch (x) {}
+      mandar({ ev: "wa", o: String(e.detail || "otra").slice(0, 20), f: vino.slice(0, 20) || "desconocida", p: "/", d: equipo() });
+    } catch (x) {}
+  });
 })();
 </script>
 </body>
